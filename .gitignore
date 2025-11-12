@@ -1,0 +1,19 @@
+# Pliki kompilacji i buildów
+Debug/
+Release/
+build/
+
+# Pliki generowane przez kompilator
+*.o
+*.elf
+*.map
+*.list
+*.bin
+*.hex
+*.bak
+
+# Pliki specyficzne dla Eclipse/STM32CubeIDE
+.settings/
+*.launch
+.metadata/
+.log
