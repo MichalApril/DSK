@@ -20,7 +20,6 @@
 #include "main.h"
 #include "dfsdm.h"
 #include "dma.h"
-#include "i2c.h"
 #include "lcd.h"
 #include "quadspi.h"
 #include "sai.h"
@@ -32,6 +31,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include <stdlib.h>
+#include "stm32l476g_discovery_glass_lcd.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -56,6 +56,7 @@ int32_t RecBuff[2048];
 volatile uint32_t DmaRecHalfBuffCplt = 0;
 volatile uint32_t DmaRecBuffCplt = 0;
 
+int sound_detected = 0;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -105,8 +106,6 @@ int main(void)
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
   MX_DMA_Init();
-  MX_I2C1_Init();
-  MX_I2C2_Init();
   MX_LCD_Init();
   MX_QUADSPI_Init();
   MX_SAI1_Init();
@@ -115,6 +114,10 @@ int main(void)
   MX_USB_HOST_Init();
   MX_DFSDM1_Init();
   /* USER CODE BEGIN 2 */
+
+    BSP_LCD_GLASS_Init();
+    BSP_LCD_GLASS_Clear();
+    BSP_LCD_GLASS_DisplayString((uint8_t*)"SILENT");
 
     if(HAL_OK != HAL_DFSDM_FilterRegularStart_DMA(&hdfsdm1_filter0, RecBuff, 2048))
     {
@@ -128,11 +131,11 @@ int main(void)
   while (1)
   {
     /* USER CODE END WHILE */
-    MX_USB_HOST_Process();
 
     /* USER CODE BEGIN 3 */
 
-        const int32_t AUDIO_THRESHOLD = 100000;
+
+        const int32_t AUDIO_THRESHOLD = 150000;
 
         uint64_t sum = 0;
         int32_t avg_level = 0;
@@ -143,13 +146,13 @@ int main(void)
           sum = 0;
           for(int i = 0; i < 1024; i++)
           {
-
             sum += labs(RecBuff[i]);
           }
           avg_level = sum / 1024;
           DmaRecHalfBuffCplt = 0;
           processed = 1;
         }
+
         if(DmaRecBuffCplt == 1)
         {
           sum = 0;
@@ -162,21 +165,31 @@ int main(void)
           processed = 1;
         }
 
+
         if(processed)
         {
           if(avg_level > AUDIO_THRESHOLD)
           {
-
-            HAL_GPIO_WritePin(LD_G_GPIO_Port, LD_G_Pin, GPIO_PIN_SET);
+            if(sound_detected == 0)
+            {
+              BSP_LCD_GLASS_Clear();
+              BSP_LCD_GLASS_DisplayString((uint8_t*)"SOUND");
+              sound_detected = 1;
+            }
           }
           else
           {
-
-            HAL_GPIO_WritePin(LD_G_GPIO_Port,LD_G_Pin, GPIO_PIN_RESET);
+            if(sound_detected == 1)
+            {
+              BSP_LCD_GLASS_Clear();
+              BSP_LCD_GLASS_DisplayString((uint8_t*)"SILENT");
+              sound_detected = 0;
+            }
           }
         }
-  }
   /* USER CODE END 3 */
+  }
+
 }
 
 /**
@@ -227,7 +240,7 @@ void SystemClock_Config(void)
   RCC_ClkInitStruct.ClockType = RCC_CLOCKTYPE_HCLK|RCC_CLOCKTYPE_SYSCLK
                               |RCC_CLOCKTYPE_PCLK1|RCC_CLOCKTYPE_PCLK2;
   RCC_ClkInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_PLLCLK;
-  RCC_ClkInitStruct.AHBCLKDivider = RCC_SYSCLK_DIV2;
+  RCC_ClkInitStruct.AHBCLKDivider = RCC_SYSCLK_DIV2; // Zwróć uwagę na ten preskaler
   RCC_ClkInitStruct.APB1CLKDivider = RCC_HCLK_DIV1;
   RCC_ClkInitStruct.APB2CLKDivider = RCC_HCLK_DIV1;
 
@@ -296,10 +309,11 @@ void Error_Handler(void)
   }
   /* USER CODE END Error_Handler_Debug */
 }
+
 #ifdef USE_FULL_ASSERT
 /**
   * @brief  Reports the name of the source file and the source line number
-  *         where the assert_param error has occurred.
+  * where the assert_param error has occurred.
   * @param  file: pointer to the source file name
   * @param  line: assert_param error line source number
   * @retval None
