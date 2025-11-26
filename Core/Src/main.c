@@ -32,6 +32,7 @@
 /* USER CODE BEGIN Includes */
 #include <stdlib.h>
 #include "stm32l476g_discovery_glass_lcd.h"
+#include "arm_math.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
