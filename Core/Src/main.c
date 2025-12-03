@@ -56,6 +56,14 @@
 int32_t RecBuff[2048];
 volatile uint32_t DmaRecHalfBuffCplt = 0;
 volatile uint32_t DmaRecBuffCplt = 0;
+#define FFT_LEN 512
+#define SAMPLE_RATE 44100
+uint8_t last_state = 99;
+uint8_t current_state = 0;
+arm_rfft_fast_instance_f32 fft_handler;
+float fft_in[FFT_LEN];
+float fft_out[FFT_LEN];
+float fft_mag[FFT_LEN / 2];
 
 int sound_detected = 0;
 /* USER CODE END PV */
@@ -119,6 +127,7 @@ int main(void)
     BSP_LCD_GLASS_Init();
     BSP_LCD_GLASS_Clear();
     BSP_LCD_GLASS_DisplayString((uint8_t*)"SILENT");
+    arm_rfft_fast_init_f32(&fft_handler, FFT_LEN);
 
     if(HAL_OK != HAL_DFSDM_FilterRegularStart_DMA(&hdfsdm1_filter0, RecBuff, 2048))
     {
@@ -131,64 +140,80 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-    /* USER CODE END WHILE */
 
-    /* USER CODE BEGIN 3 */
+	      /* USER CODE END WHILE */
 
+	      /* USER CODE BEGIN 3 */
 
-        const int32_t AUDIO_THRESHOLD = 150000;
+	      if (DmaRecHalfBuffCplt == 1 || DmaRecBuffCplt == 1)
+	      {
+	          int32_t* src_ptr = (DmaRecHalfBuffCplt == 1) ? &RecBuff[0] : &RecBuff[1024];
 
-        uint64_t sum = 0;
-        int32_t avg_level = 0;
-        int processed = 0;
+	          if(DmaRecHalfBuffCplt) DmaRecHalfBuffCplt = 0;
+	          if(DmaRecBuffCplt) DmaRecBuffCplt = 0;
 
-        if(DmaRecHalfBuffCplt == 1)
-        {
-          sum = 0;
-          for(int i = 0; i < 1024; i++)
-          {
-            sum += labs(RecBuff[i]);
-          }
-          avg_level = sum / 1024;
-          DmaRecHalfBuffCplt = 0;
-          processed = 1;
-        }
+	          // 1. Konwersja danych
+	          for (int i = 0; i < FFT_LEN; i++)
+	          {
+	              fft_in[i] = (float)(src_ptr[i] >> 8);
+	          }
 
-        if(DmaRecBuffCplt == 1)
-        {
-          sum = 0;
-          for(int i = 1024; i < 2048; i++)
-          {
-            sum += labs(RecBuff[i]);
-          }
-          avg_level = sum / 1024;
-          DmaRecBuffCplt = 0;
-          processed = 1;
-        }
+	          // 2. FFT i Magnituda
+	          arm_rfft_fast_f32(&fft_handler, fft_in, fft_out, 0);
+	          arm_cmplx_mag_f32(fft_out, fft_mag, FFT_LEN / 2);
 
+	          // 3. Analiza (Szukanie max)
+	          float max_val;
+	          uint32_t max_idx;
+	          fft_mag[0] = 0;
+	          arm_max_f32(fft_mag, FFT_LEN / 2, &max_val, &max_idx);
 
-        if(processed)
-        {
-          if(avg_level > AUDIO_THRESHOLD)
-          {
-            if(sound_detected == 0)
-            {
-              BSP_LCD_GLASS_Clear();
-              BSP_LCD_GLASS_DisplayString((uint8_t*)"SOUND");
-              sound_detected = 1;
-            }
-          }
-          else
-          {
-            if(sound_detected == 1)
-            {
-              BSP_LCD_GLASS_Clear();
-              BSP_LCD_GLASS_DisplayString((uint8_t*)"SILENT");
-              sound_detected = 0;
-            }
-          }
-        }
-  /* USER CODE END 3 */
+	          float dominant_freq = (float)max_idx * SAMPLE_RATE / FFT_LEN;
+
+	          // 4. Decyzja (Klasyfikacja)
+	          // Ustalmy stany: 0=Cisza, 1=Low, 2=Mid, 3=High
+
+	          if (max_val < 50000.0f)
+	          {
+	              current_state = 0; // Cisza
+	          }
+	          else
+	          {
+	               if (dominant_freq < 600) current_state = 1;      // LOW
+	               else if (dominant_freq < 2000) current_state = 2; // MID
+	               else current_state = 3;                          // HIGH
+	          }
+
+	          // 5. Wyświetlanie - TYLKO JEŚLI STAN SIĘ ZMIENIŁ
+	          // To jest klucz do szybkości!
+	          if (current_state != last_state)
+	          {
+	              BSP_LCD_GLASS_Clear();
+
+	              switch(current_state)
+	              {
+	                  case 0:
+	                      // Opcjonalnie: wyświetl kropki albo nic
+	                       BSP_LCD_GLASS_DisplayString((uint8_t*)"XI");
+	                      break;
+	                  case 1:
+	                      BSP_LCD_GLASS_DisplayString((uint8_t*)"LOW");
+	                      break;
+	                  case 2:
+	                      BSP_LCD_GLASS_DisplayString((uint8_t*)"MID");
+	                      break;
+	                  case 3:
+	                      BSP_LCD_GLASS_DisplayString((uint8_t*)"HIGH");
+	                      break;
+	              }
+
+	              last_state = current_state; // Zapamiętaj, co wyświetliliśmy
+	          }
+
+	          // USUNĄŁEM HAL_DELAY! Nie jest już potrzebny, bo "if" powyżej
+	          // chroni LCD przed migotaniem.
+	      }
+	      /* USER CODE END 3 */
   }
 
 }
