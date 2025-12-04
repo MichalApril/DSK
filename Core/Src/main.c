@@ -152,17 +152,15 @@ int main(void)
 	          if(DmaRecHalfBuffCplt) DmaRecHalfBuffCplt = 0;
 	          if(DmaRecBuffCplt) DmaRecBuffCplt = 0;
 
-	          // 1. Konwersja danych
 	          for (int i = 0; i < FFT_LEN; i++)
 	          {
 	              fft_in[i] = (float)(src_ptr[i] >> 8);
 	          }
 
-	          // 2. FFT i Magnituda
+	        
 	          arm_rfft_fast_f32(&fft_handler, fft_in, fft_out, 0);
 	          arm_cmplx_mag_f32(fft_out, fft_mag, FFT_LEN / 2);
 
-	          // 3. Analiza (Szukanie max)
 	          float max_val;
 	          uint32_t max_idx;
 	          fft_mag[0] = 0;
@@ -170,22 +168,19 @@ int main(void)
 
 	          float dominant_freq = (float)max_idx * SAMPLE_RATE / FFT_LEN;
 
-	          // 4. Decyzja (Klasyfikacja)
-	          // Ustalmy stany: 0=Cisza, 1=Low, 2=Mid, 3=High
+	    
 
 	          if (max_val < 50000.0f)
 	          {
-	              current_state = 0; // Cisza
+	              current_state = 0; 
 	          }
 	          else
 	          {
-	               if (dominant_freq < 600) current_state = 1;      // LOW
-	               else if (dominant_freq < 2000) current_state = 2; // MID
-	               else current_state = 3;                          // HIGH
+	               if (dominant_freq < 600) current_state = 1;      
+	               else if (dominant_freq < 2000) current_state = 2; 
+	               else current_state = 3;                          
 	          }
 
-	          // 5. Wyświetlanie - TYLKO JEŚLI STAN SIĘ ZMIENIŁ
-	          // To jest klucz do szybkości!
 	          if (current_state != last_state)
 	          {
 	              BSP_LCD_GLASS_Clear();
@@ -193,8 +188,7 @@ int main(void)
 	              switch(current_state)
 	              {
 	                  case 0:
-	                      // Opcjonalnie: wyświetl kropki albo nic
-	                       BSP_LCD_GLASS_DisplayString((uint8_t*)"XI");
+	                       BSP_LCD_GLASS_DisplayString((uint8_t*)"SILENT");
 	                      break;
 	                  case 1:
 	                      BSP_LCD_GLASS_DisplayString((uint8_t*)"LOW");
@@ -207,11 +201,8 @@ int main(void)
 	                      break;
 	              }
 
-	              last_state = current_state; // Zapamiętaj, co wyświetliliśmy
+	              last_state = current_state;
 	          }
-
-	          // USUNĄŁEM HAL_DELAY! Nie jest już potrzebny, bo "if" powyżej
-	          // chroni LCD przed migotaniem.
 	      }
 	      /* USER CODE END 3 */
   }
