@@ -61,6 +61,7 @@ volatile uint32_t DmaRecBuffCplt = 0;
 uint8_t last_state = 99;
 uint8_t current_state = 0;
 arm_rfft_fast_instance_f32 fft_handler;
+float test;
 float fft_in[FFT_LEN];
 float fft_out[FFT_LEN];
 float fft_mag[FFT_LEN / 2];
@@ -157,7 +158,7 @@ int main(void)
 	              fft_in[i] = (float)(src_ptr[i] >> 8);
 	          }
 
-	        
+
 	          arm_rfft_fast_f32(&fft_handler, fft_in, fft_out, 0);
 	          arm_cmplx_mag_f32(fft_out, fft_mag, FFT_LEN / 2);
 
@@ -168,17 +169,17 @@ int main(void)
 
 	          float dominant_freq = (float)max_idx * SAMPLE_RATE / FFT_LEN;
 
-	    
+
 
 	          if (max_val < 50000.0f)
 	          {
-	              current_state = 0; 
+	              current_state = 0;
 	          }
 	          else
 	          {
-	               if (dominant_freq < 600) current_state = 1;      
-	               else if (dominant_freq < 2000) current_state = 2; 
-	               else current_state = 3;                          
+	               if (dominant_freq < 600) current_state = 1;
+	               else if (dominant_freq < 2000) current_state = 2;
+	               else current_state = 3;
 	          }
 
 	          if (current_state != last_state)
