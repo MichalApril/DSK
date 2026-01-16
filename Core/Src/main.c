@@ -44,7 +44,10 @@
 /* USER CODE BEGIN PD */
 #define FFT_LEN 512
 #define SAMPLE_RATE 44100
-#define LOG_LEN 12
+
+#define TEMPLATE_LEN 12
+#define RECORDING_LEN 22
+#define MATCH_THRESHOLD 25000
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -59,14 +62,14 @@
 int32_t RecBuff[2048];
 volatile uint32_t DmaRecHalfBuffCplt = 0;
 volatile uint32_t DmaRecBuffCplt = 0;
-
+float recorded_word[RECORDING_LEN][8];
 arm_rfft_fast_instance_f32 fft_handler;
 float fft_in[FFT_LEN];
 float fft_out[FFT_LEN];
 float fft_mag[FFT_LEN / 2];
-
-float bands[8];
-char msg[150];
+char msg[100];
+char raw_buf[150];
+float current_bands[8];
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -123,10 +126,9 @@ int main(void)
   MX_USB_HOST_Init();
   MX_DFSDM1_Init();
   /* USER CODE BEGIN 2 */
-    BSP_LCD_GLASS_Init();
+  	BSP_LCD_GLASS_Init();
     BSP_LCD_GLASS_Clear();
-    BSP_LCD_GLASS_DisplayString((uint8_t*)"LOGGER");
-
+    BSP_LCD_GLASS_DisplayString((uint8_t*)"READY");
     arm_rfft_fast_init_f32(&fft_handler, FFT_LEN);
 
     if(HAL_OK != HAL_DFSDM_FilterRegularStart_DMA(&hdfsdm1_filter0, RecBuff, 2048))
@@ -138,63 +140,69 @@ int main(void)
       while (1)
       {
         /* USER CODE BEGIN 3 */
-        if (DmaRecHalfBuffCplt == 1 || DmaRecBuffCplt == 1)
-        {
-            int32_t* src_ptr = (DmaRecHalfBuffCplt == 1) ? &RecBuff[0] : &RecBuff[1024];
-            if(DmaRecHalfBuffCplt) DmaRecHalfBuffCplt = 0;
-            else DmaRecBuffCplt = 0;
+    	  if (DmaRecHalfBuffCplt == 1 || DmaRecBuffCplt == 1)
+    	        {
+    	            int32_t* src_ptr = (DmaRecHalfBuffCplt == 1) ? &RecBuff[0] : &RecBuff[1024];
+    	            if(DmaRecHalfBuffCplt) DmaRecHalfBuffCplt = 0;
+    	            else DmaRecBuffCplt = 0;
 
-            for (int i = 0; i < FFT_LEN; i++) fft_in[i] = (float)(src_ptr[i] >> 8);
-            arm_rfft_fast_f32(&fft_handler, fft_in, fft_out, 0);
-            arm_cmplx_mag_f32(fft_out, fft_mag, FFT_LEN / 2);
-            fft_mag[0] = 0;
+    	            for (int i = 0; i < FFT_LEN; i++) fft_in[i] = (float)(src_ptr[i] >> 8);
+    	            arm_rfft_fast_f32(&fft_handler, fft_in, fft_out, 0);
+    	            arm_cmplx_mag_f32(fft_out, fft_mag, FFT_LEN / 2);
+    	            fft_mag[0] = 0;
 
-            if (HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_0) == GPIO_PIN_SET)
-            {
-                 HAL_Delay(50);
-                 if (HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_0) == GPIO_PIN_SET)
-                 {
-                     BSP_LCD_GLASS_Clear();
-                     BSP_LCD_GLASS_DisplayString((uint8_t*)"REC..");
+    	            Calculate_8_Bands(fft_mag, current_bands);
 
-                     sprintf(msg, "\n\nCAPTURE_START:\n{\n");
-                     HAL_UART_Transmit(&huart2, (uint8_t*)msg, strlen(msg), 100);
+    	            float total_energy = 0;
+    	            for(int k=0; k<8; k++) total_energy += current_bands[k];
 
-                     for(int frame=0; frame < LOG_LEN; frame++)
-                     {
-                         while(DmaRecHalfBuffCplt == 0 && DmaRecBuffCplt == 0) {}
+    	            if (total_energy > 1500000.0f)
+    	            {
+    	                 BSP_LCD_GLASS_Clear();
+    	                 BSP_LCD_GLASS_DisplayString((uint8_t*)"REC");
 
-                         int32_t* rec_ptr = (DmaRecHalfBuffCplt == 1) ? &RecBuff[0] : &RecBuff[1024];
-                         if(DmaRecHalfBuffCplt) DmaRecHalfBuffCplt = 0;
-                         else DmaRecBuffCplt = 0;
+    	                 for(int k=0; k<8; k++) recorded_word[0][k] = current_bands[k];
 
-                         for (int i = 0; i < FFT_LEN; i++) fft_in[i] = (float)(rec_ptr[i] >> 8);
-                         arm_rfft_fast_f32(&fft_handler, fft_in, fft_out, 0);
-                         arm_cmplx_mag_f32(fft_out, fft_mag, FFT_LEN / 2);
-                         fft_mag[0] = 0;
+    	                 for(int frame=1; frame < RECORDING_LEN; frame++)
+    	                 {
+    	                     while(DmaRecHalfBuffCplt == 0 && DmaRecBuffCplt == 0) {}
+    	                     int32_t* rec_ptr = (DmaRecHalfBuffCplt == 1) ? &RecBuff[0] : &RecBuff[1024];
+    	                     if(DmaRecHalfBuffCplt) DmaRecHalfBuffCplt = 0;
+    	                     else DmaRecBuffCplt = 0;
 
-                         Calculate_8_Bands(fft_mag, bands);
+    	                     for (int i = 0; i < FFT_LEN; i++) fft_in[i] = (float)(rec_ptr[i] >> 8);
+    	                     arm_rfft_fast_f32(&fft_handler, fft_in, fft_out, 0);
+    	                     arm_cmplx_mag_f32(fft_out, fft_mag, FFT_LEN / 2);
+    	                     fft_mag[0] = 0;
 
-                         sprintf(msg, "  {%d, %d, %d, %d, %d, %d, %d, %d},\n",
-                                 (int)(bands[0]/1000), (int)(bands[1]/1000), (int)(bands[2]/1000), (int)(bands[3]/1000),
-                                 (int)(bands[4]/1000), (int)(bands[5]/1000), (int)(bands[6]/1000), (int)(bands[7]/1000));
+    	                     Calculate_8_Bands(fft_mag, recorded_word[frame]);
+    	                 }
 
-                         HAL_UART_Transmit(&huart2, (uint8_t*)msg, strlen(msg), 50);
-                     }
+    	                 sprintf(msg, "\r\n{\r\n");
+    	                 HAL_UART_Transmit(&huart2, (uint8_t*)msg, strlen(msg), 100);
 
-                     sprintf(msg, "};\nEND\n");
-                     HAL_UART_Transmit(&huart2, (uint8_t*)msg, strlen(msg), 100);
+    	                 for(int r=0; r<TEMPLATE_LEN; r++)
+    	                 {
+    	                     sprintf(raw_buf, "  { %4d, %4d, %4d, %4d, %4d, %4d, %4d, %4d },\r\n",
+    	                             (int)recorded_word[r][0], (int)recorded_word[r][1],
+    	                             (int)recorded_word[r][2], (int)recorded_word[r][3],
+    	                             (int)recorded_word[r][4], (int)recorded_word[r][5],
+    	                             (int)recorded_word[r][6], (int)recorded_word[r][7]);
+    	                     HAL_UART_Transmit(&huart2, (uint8_t*)raw_buf, strlen(raw_buf), 100);
+    	                 }
+    	                 sprintf(msg, "},\r\n");
+    	                 HAL_UART_Transmit(&huart2, (uint8_t*)msg, strlen(msg), 100);
 
-                     BSP_LCD_GLASS_Clear();
-                     BSP_LCD_GLASS_DisplayString((uint8_t*)"SENT");
+    	                 BSP_LCD_GLASS_Clear();
+    	                 BSP_LCD_GLASS_DisplayString((uint8_t*)"DONE");
+    	                 HAL_Delay(500);
 
-                     while(HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_0) == GPIO_PIN_SET) HAL_Delay(10);
+    	                 BSP_LCD_GLASS_Clear();
+    	                 BSP_LCD_GLASS_DisplayString((uint8_t*)"READY");
+    	                 DmaRecHalfBuffCplt = 0; DmaRecBuffCplt = 0;
+    	            }
+    	        }
 
-                     HAL_Delay(500);
-                     BSP_LCD_GLASS_DisplayString((uint8_t*)"LOGGER");
-                 }
-            }
-        }
         /* USER CODE END 3 */
   }
 
@@ -289,6 +297,7 @@ void PeriphCommonClock_Config(void)
 }
 
 /* USER CODE BEGIN 4 */
+
 void Calculate_8_Bands(float* fft_mag, float* bands_out)
 {
     for(int i=0; i<8; i++) bands_out[i] = 0;
