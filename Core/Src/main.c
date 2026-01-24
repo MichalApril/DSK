@@ -45,10 +45,9 @@
 /* USER CODE BEGIN PD */
 #define FFT_LEN 512
 #define SAMPLE_RATE 44100
-
 #define TEMPLATE_LEN 12
 #define RECORDING_LEN 22
-#define MATCH_THRESHOLD 25000
+#define MATCH_THRESHOLD 5000
 #define NUM_WORDS 4
 #define VARIANTS 5
 #define TOTAL_TEMPLATES (NUM_WORDS * VARIANTS)
@@ -670,38 +669,14 @@ int main(void)
                    long best_score = 9999999;
                    int best_template_idx = -1;
 
-                   sprintf(msg, "\n--- ANALYSIS ---\n");
-                   HAL_UART_Transmit(&huart2, (uint8_t*)msg, strlen(msg), 100);
-
                    for(int t=0; t<TOTAL_TEMPLATES; t++)
                    {
                        long score = Calculate_Match_Score(ALL_TEMPLATES[t]);
-                       int word_id = TEMPLATE_MAP[t];
-                       if (score < 50000) {
-                            sprintf(msg, "Tpl %d (%s): %ld\n", t, WORD_NAMES[word_id], score);
-                            HAL_UART_Transmit(&huart2, (uint8_t*)msg, strlen(msg), 50);
-                       }
-
                        if (score < best_score) {
                            best_score = score;
                            best_template_idx = t;
                        }
                    }
-
-                   sprintf(msg, "\r\n===== DATA LOGGER ======\r\n{\r\n");
-                   HAL_UART_Transmit(&huart2, (uint8_t*)msg, strlen(msg), 100);
-
-                   for(int r=0; r<TEMPLATE_LEN; r++)
-                   {
-                       sprintf(raw_buf, "  { %4d, %4d, %4d, %4d, %4d, %4d, %4d, %4d },\r\n",
-                               (int)recorded_word[r][0], (int)recorded_word[r][1],
-                               (int)recorded_word[r][2], (int)recorded_word[r][3],
-                               (int)recorded_word[r][4], (int)recorded_word[r][5],
-                               (int)recorded_word[r][6], (int)recorded_word[r][7]);
-                       HAL_UART_Transmit(&huart2, (uint8_t*)raw_buf, strlen(raw_buf), 100);
-                   }
-                   sprintf(msg, "}\r\n==================================\r\n");
-                   HAL_UART_Transmit(&huart2, (uint8_t*)msg, strlen(msg), 100);
 
                    BSP_LCD_GLASS_Clear();
 
@@ -709,17 +684,11 @@ int main(void)
                    {
                        int word_id = TEMPLATE_MAP[best_template_idx];
                        BSP_LCD_GLASS_DisplayString((uint8_t*)WORD_NAMES[word_id]);
-
-                       sprintf(msg, ">>> WINNER: %s <<<\n", WORD_NAMES[word_id]);
-                       HAL_UART_Transmit(&huart2, (uint8_t*)msg, strlen(msg), 100);
-
-                       for(int i=0; i<3; i++) { HAL_GPIO_TogglePin(LD_G_GPIO_Port, LD_G_Pin); HAL_Delay(80); }
+                       for(int i=0; i<4; i++) { HAL_GPIO_TogglePin(LD_G_GPIO_Port, LD_G_Pin); HAL_Delay(80); }
                    }
                    else
                    {
                        BSP_LCD_GLASS_DisplayString((uint8_t*)"UNKNOWN");
-                       sprintf(msg, "UNKNOWN (Best: %ld)\n", best_score);
-                       HAL_UART_Transmit(&huart2, (uint8_t*)msg, strlen(msg), 100);
                    }
 
                    HAL_Delay(1000);
